@@ -1,0 +1,7 @@
+.godot/
+*.pem
+*.key
+*.keystore
+*.jks
+*.apk.idsig
+schluessel/
