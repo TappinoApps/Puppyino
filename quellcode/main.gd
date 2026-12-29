@@ -1781,9 +1781,9 @@ func _touch_puppy(at: Vector2) -> void:
 		for i in 7:
 			_burst("heart" if i % 2 else "star", at + Vector2(randf_range(-120, 120), randf_range(-90, 20)), i * 0.07)
 		return
-	if absf(p.x) < 34.0 and absf(p.y - puppy.mouth_y() + 22.0) < 34.0:
+	if absf(p.x) < 52.0 and absf(p.y - puppy.mouth_y() + 26.0) < 48.0:   # Nase und Mund, fuer kleine Finger grosszuegig
 		sounds.boing.play()
-		puppy.squash(1.5)
+		puppy.squash(3.2)
 		puppy.be_happy(0.8)
 		_burst("heart", at)
 	elif p.y < -330.0:

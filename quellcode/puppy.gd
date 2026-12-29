@@ -230,7 +230,7 @@ func _process(delta: float) -> void:
 	var part := minf(delta, 0.1) / 4.0
 	for i in 4:
 		_bounce_speed += (-260.0 * _bounce - 13.0 * _bounce_speed) * part
-		_bounce = clampf(_bounce + _bounce_speed * part, -0.14, 0.14)
+		_bounce = clampf(_bounce + _bounce_speed * part, -0.16, 0.16)
 	_blink -= delta
 	if _blink < -0.13:
 		_blink = randf_range(2.0, 4.5)

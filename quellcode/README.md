@@ -1,4 +1,4 @@
-# Puppyino, Version 0.13.0
+# Puppyino, Version 0.13.1
 
 Pflegespiel mit Welpe, Kätzchen, Häschen, Eselbaby, Schafbaby und drei Babys für Kinder von 2 bis 5 Jahren. Godot 4.8, GDScript, 2D, offline, Store-Version ohne Berechtigungen, Testversion nur mit Internet für Updates.
 

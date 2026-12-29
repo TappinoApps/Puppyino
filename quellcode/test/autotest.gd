@@ -206,7 +206,13 @@ func run() -> void:
 			await wait(1.5)
 			await tap(c + Vector2(0, -100)); check(m.puppy._tickle > 0.0, n + " ist am Bauch kitzlig"); await wait(0.2); await shot("l%d_bauch" % w); await wait(1.5)
 			await tap(c + Vector2(60, -400)); check(m.puppy._happy > 0.0 and m.puppy._twitch.y > 0.0, n + " zuckt mit dem Ohr"); await wait(1.6)
-			await tap(c + Vector2(0, m.puppy.mouth_y() - 22.0)); await wait(0.06); check(absf(m.puppy._bounce) > 0.01, n + " stupst zurueck"); await shot("l%d_nase" % w); await wait(1.6)
+			await tap(c + Vector2(0, m.puppy.mouth_y() - 26.0) * m.puppy.scale); 
+			var stups := 0.0; var foto := false
+			for k in 40:
+				await m.get_tree().process_frame
+				stups = maxf(stups, absf(m.puppy._bounce))
+				if not foto and stups > 0.08: foto = true; await shot("l%d_nase" % w)
+			print("      Stups ", snappedf(stups, 0.001)); check(stups > 0.08, n + " stupst zurueck"); await wait(1.6)
 			for k in 4: await tap(c + Vector2(0, -100)); await wait(0.15)
 			check(m.puppy._tickle > 1.0 and m.tickles == 0, n + " hat einen Lachanfall"); await wait(0.3); await shot("l%d_lachen" % w); await wait(2.0)
 			check(absf(m.puppy.position.y - m.HOME_POS.y) < 0.5 and absf(m.puppy._bounce) < 0.01, n + " sitzt wieder ruhig")
