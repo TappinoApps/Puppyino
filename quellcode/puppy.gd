@@ -30,6 +30,12 @@ var _shake := 0.0
 var _kind := "dog"
 var _gape := 0.0
 var _yawn := 0.0
+var _tickle := 0.0              ## wird gekitzelt: zappelt und lacht
+var _pet := 0.0                 ## wird gestreichelt: geniesst mit geschlossenen Augen
+var _twitch := Vector2.ZERO     ## Zucken der Ohren, links und rechts
+var _bounce := 0.0              ## Stauchen und Strecken, schwingt aus
+var _bounce_speed := 0.0
+var _jump: Tween
 var _lean := 0.0                ## 1 = Kopf ueber dem Napf
 var _meta: Dictionary
 var worn := { hut = "", brille = "", kleid = "", hose = "" }   ## was die Figur traegt
@@ -132,6 +138,61 @@ func yawn(seconds := 1.4) -> void:
 	_yawn = seconds
 
 
+## Wird gekitzelt: zappelt und lacht.
+func tickle(seconds := 0.9) -> void:
+	_tickle = maxf(_tickle, seconds)
+	be_happy(seconds)
+
+
+## Wird gestreichelt, solange das immer wieder aufgerufen wird.
+func pet(seconds := 0.45) -> void:
+	_pet = maxf(_pet, seconds)
+
+
+func petted() -> bool:
+	return _pet > 0.0
+
+
+## Ein Ohr zuckt; -1 links, 1 rechts.
+func twitch(side: float) -> void:
+	if side < 0.0:
+		_twitch.x = 1.0
+	else:
+		_twitch.y = 1.0
+
+
+## Stupst den Koerper federnd zusammen.
+func squash(strength := 1.0) -> void:
+	_bounce_speed -= 1.5 * strength
+
+
+## Grosse Freude: mehrere Spruenge, jeder federt nach.
+func jump_for_joy(hops := 3) -> void:
+	if has_meta("hop") or _shake > 0.0:
+		return
+	set_meta("hop", true)
+	var y := position.y
+	var t := create_tween()
+	_jump = t
+	for i in hops:
+		var high := 62.0 if i % 2 == 0 else 40.0
+		t.tween_callback(squash.bind(-0.7))
+		t.tween_property(self, "position:y", y - high, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		t.tween_property(self, "position:y", y, 0.17).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		t.tween_callback(squash.bind(1.0))
+		t.tween_interval(0.07)
+	t.tween_callback(func(): remove_meta("hop"))
+
+
+## Beendet angefangene Spruenge, bevor die Figur woanders hingesetzt wird.
+func settle() -> void:
+	if _jump:
+		_jump.kill()
+	remove_meta("hop")
+	_tickle = 0.0
+	_pet = 0.0
+
+
 ## Huepft in kleinen Spruengen zu einem Punkt.
 func travel(to: Vector2, hops: int, seconds: float) -> Tween:
 	var from := position
@@ -146,7 +207,9 @@ func hop() -> void:
 	if has_meta("hop") or _shake > 0.0:
 		return
 	set_meta("hop", true)
+	squash(-0.6)
 	var t := create_tween()
+	_jump = t
 	t.tween_property(self, "position:y", y - 45, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	t.tween_property(self, "position:y", y, 0.2).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
 	t.tween_callback(func(): remove_meta("hop"))
@@ -160,6 +223,14 @@ func _process(delta: float) -> void:
 	_shake = maxf(0.0, _shake - delta)
 	_yawn = maxf(0.0, _yawn - delta)
 	_gape = maxf(0.0, _gape - delta)
+	_tickle = maxf(0.0, _tickle - delta)
+	_pet = maxf(0.0, _pet - delta)
+	_twitch = _twitch.move_toward(Vector2.ZERO, delta * 2.2)
+	# Feder: gleicht sich auch bei wenigen Bildern pro Sekunde sicher aus.
+	var part := minf(delta, 0.1) / 4.0
+	for i in 4:
+		_bounce_speed += (-260.0 * _bounce - 13.0 * _bounce_speed) * part
+		_bounce = clampf(_bounce + _bounce_speed * part, -0.14, 0.14)
 	_blink -= delta
 	if _blink < -0.13:
 		_blink = randf_range(2.0, 4.5)
@@ -173,7 +244,8 @@ func _process(delta: float) -> void:
 	var wagging := sin(_phase) * 0.2 + 0.04
 
 	var breath := sin(_time * (1.3 if asleep else 2.2)) * (1.8 if asleep else 1.0)
-	body.scale = Vector2(1.0 - breath * 0.006, 1.0 + breath * 0.012)
+	var stretch := Vector2(1.0 - _bounce * 0.8, 1.0 + _bounce)
+	body.scale = Vector2(1.0 - breath * 0.006, 1.0 + breath * 0.012) * stretch
 
 	_look_now = _look_now.lerp(look.limit_length(1.0), 1.0 - exp(-delta * 7.0))
 	var rot := _look_now.x * 0.07 + sin(_time * 1.1) * 0.02
@@ -195,18 +267,29 @@ func _process(delta: float) -> void:
 		body.rotation = sin(_time * 34.0 + 1.2) * 0.05
 	else:
 		body.rotation = 0.0
-	head.position = pos
+	if _tickle > 0.0 and _shake <= 0.0:
+		var k := minf(1.0, _tickle * 3.0)
+		body.rotation = sin(_time * 25.0) * 0.032 * k
+		rot += sin(_time * 25.0 + 1.0) * 0.05 * k
+		pos.y += absf(sin(_time * 25.0)) * 5.0 * k
+	elif _pet > 0.0:
+		rot += signf(_look_now.x) * 0.05 + sin(_time * 2.4) * 0.03
+		pos.y += 5.0
+	head.position = pos * stretch
 	head.rotation = rot
+	head.scale = stretch
 	face.position = _look_now * Vector2(9.0, 6.0)
 	var flap := sin(_time * 34.0 - 0.8) * 0.4 if _shake > 0.0 else sin(_phase * 0.5) * 0.03
 	var joy := 0.1 if _happy > 0.0 else 0.0
 	pic.rotation = body.rotation
-	pic.position = (Vector2(-600.0, -1105.0) / _k).rotated(body.rotation)
+	pic.scale = stretch * (1200.0 / _k)
+	pic.position = (Vector2(-600.0, -1105.0) / _k * stretch).rotated(body.rotation)
 	_mat.set_shader_parameter("hpos", (pos - NECK) * _k)
 	_mat.set_shader_parameter("hrot", rot)
 	_mat.set_shader_parameter("look", face.position * _k)
 	_mat.set_shader_parameter("breath", breath)
-	_mat.set_shader_parameter("ears", Vector2(flap - rot * 0.6 + joy, flap - rot * 0.6 - joy) * float(_meta.flap))
+	var ears := Vector2(sin(_twitch.x * 19.0) * _twitch.x, sin(_twitch.y * 19.0) * _twitch.y) * 0.32
+	_mat.set_shader_parameter("ears", (Vector2(flap - rot * 0.6 + joy, flap - rot * 0.6 - joy) + ears) * float(_meta.flap))
 	_mat.set_shader_parameter("tail", wagging * float(_meta.wag))
 	_mat.set_shader_parameter("lean", _lean > 0.05)
 
@@ -220,6 +303,8 @@ func _process(delta: float) -> void:
 	if _shake > 0.0 or _blink < 0.0:
 		e = "e_closed"
 	if _happy > 0.0 and _shake <= 0.0:
+		e = "e_happy"
+	if _pet > 0.0 and _shake <= 0.0:
 		e = "e_happy"
 	if asleep or _yawn > 0.0 or drowsy and sin(_time * 2.6) > -0.45:
 		e = "e_closed"

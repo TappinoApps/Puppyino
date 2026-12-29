@@ -197,6 +197,31 @@ func run() -> void:
 			await open("sleep"); check(not m.bottle.visible, "Tier ohne Schoppen"); touch(Vector2(600, 560), true); await drag(Vector2(600, 560), Vector2(600, 330), 0.5); touch(Vector2(600, 330), false); await wait(0.4)
 			await tap(m.LAMP_POS); await wait(3.6); check(m.puppy.asleep, "Schlaeft"); await shot("%d_schlaeft" % w)
 			check(await until(func(): return m.buttons.sun.visible and not m.busy, 7.0), "Sonne"); await wait(0.5); await tap(m.buttons.sun.position); await home_again("feed")
+	elif part == "l" or part == "m":
+		# Die Figuren leben: sie schauen dem Finger nach, lachen und lassen sich streicheln.
+		for w in ([0, 1, 2, 3] if part == "l" else [4, 5, 6, 7]):
+			await choose(w); var n: String = m.FIGURES[w]; var c: Vector2 = m.puppy.position
+			touch(Vector2(275, 250), true); await wait(0.4); check(m.puppy._look_now.x < -0.5, n + " schaut nach links zum Finger"); touch(Vector2(275, 250), false)
+			touch(Vector2(1005, 250), true); await wait(0.5); check(m.puppy._look_now.x > 0.5, n + " schaut nach rechts zum Finger"); touch(Vector2(1005, 250), false)
+			await wait(1.5)
+			await tap(c + Vector2(0, -100)); check(m.puppy._tickle > 0.0, n + " ist am Bauch kitzlig"); await wait(0.2); await shot("l%d_bauch" % w); await wait(1.5)
+			await tap(c + Vector2(60, -400)); check(m.puppy._happy > 0.0 and m.puppy._twitch.y > 0.0, n + " zuckt mit dem Ohr"); await wait(1.6)
+			await tap(c + Vector2(0, m.puppy.mouth_y() - 22.0)); await wait(0.06); check(absf(m.puppy._bounce) > 0.01, n + " stupst zurueck"); await shot("l%d_nase" % w); await wait(1.6)
+			for k in 4: await tap(c + Vector2(0, -100)); await wait(0.15)
+			check(m.puppy._tickle > 1.0 and m.tickles == 0, n + " hat einen Lachanfall"); await wait(0.3); await shot("l%d_lachen" % w); await wait(2.0)
+			check(absf(m.puppy.position.y - m.HOME_POS.y) < 0.5 and absf(m.puppy._bounce) < 0.01, n + " sitzt wieder ruhig")
+			touch(c + Vector2(-120, -330), true)
+			for k in 4: await drag(c + Vector2(-120 if k % 2 == 0 else 120, -330), c + Vector2(120 if k % 2 == 0 else -120, -330), 0.35)
+			check(m.puppy.petted(), n + " geniesst das Streicheln"); await shot("l%d_streicheln" % w)
+			touch(c + Vector2(-120, -330), false); await wait(0.7); check(not m.puppy.petted(), n + " Streicheln vorbei")
+			check(m.mode == 0 and not m.busy, n + " ist noch zuhause")
+		# Mitten im Freudensprung weiter: danach sitzt die Figur richtig.
+		for k in 4: await tap(m.puppy.position + Vector2(0, -100))
+		await tap(m.buttons.friends.position); await wait(1.2); check(m.puppy.position.distance_to(m._meet_pos(m.who)) < 60.0, "Sitzt in der Auswahl richtig")
+		touch(Vector2(20, 300), true); await wait(0.5)
+		var alle := true
+		for i in 8: alle = alle and m.actors[i].rig._look_now.x < -0.05
+		check(alle, "Alle schauen zum Finger"); touch(Vector2(20, 300), false); await shot("l_alle")
 	elif part == "f":
 		for w in [0, 2]:
 			await choose(w); m.need = "dress"; m._enter(0); await wait(0.3); await open("dress"); await shot("kiste_%d" % w)

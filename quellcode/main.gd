@@ -19,6 +19,7 @@ const PARK_SLOTS := [
 ]
 const FIGURES := ["dog", "mia", "ben", "lin", "cat", "bunny", "donkey", "lamb"]
 const DAYS := { dog = DOG_DAY, cat = CAT_DAY, bunny = BUNNY_DAY, donkey = DONKEY_DAY, lamb = LAMB_DAY }
+const CRUMBS := { cat = Color("f0a088"), bunny = Color("ff9a3c"), donkey = Color("e8c55a"), lamb = Color("7cc460") }
 const VOICES := { dog = "yip", cat = "meow", bunny = "hase", donkey = "esel", lamb = "schaf" }
 const YAWNS := { dog = "yawn_dog", cat = "yawn_cat", bunny = "yawn_bunny", donkey = "yawn_donkey", lamb = "yawn_lamb" }
 const MODE_OF := {
@@ -200,6 +201,16 @@ var scrub_sound := 0.0
 var sounds := {}
 var water: AudioStreamPlayer
 var _hint: Tween
+var last_touch := Vector2.ZERO    ## wo zuletzt ein Finger war; die Figuren schauen dorthin
+var curious := 0.0                ## so lange schauen sie noch hin
+var glance := Vector2.ZERO        ## Blick ins Zimmer, wenn niemand tippt
+var glance_in := 2.0
+var idea_in := 8.0                ## bis zur naechsten kleinen Idee der Figur
+var petting := -1                 ## Finger, der die Figur gerade streichelt
+var pet_way := 0.0
+var pet_sound := 0.0
+var tickles := 0                  ## so oft wurde schnell nacheinander gekitzelt
+var tickled := 0.0
 
 
 func _ready() -> void:
@@ -288,18 +299,14 @@ func _ready() -> void:
 		bars.append(_sprite("klang%d" % i, front_layer, Vector2(150 + i * 140, 580)))
 	frame = _sprite("schaukel", back_layer, SWING_AT + Vector2(0, 310))
 	for i in 2:
-		var l := Line2D.new()
-		l.width = 9.0
-		l.default_color = Color("b4764a")
+		var l := _rope(15.0)
 		back_layer.add_child(l)
 		ropes.append(l)
 	seat = _sprite("sitz", back_layer)
 	potty_back = _sprite("topf", back_layer)
 	potty = _sprite("topf", front_layer)
 	soap = _sprite("seife", front_layer, SOAP_START)
-	string = Line2D.new()
-	string.width = 5.0
-	string.default_color = Color("b4764a")
+	string = _rope(8.0)
 	front_layer.add_child(string)
 	feather = _tool("feder", Vector2(0, 28))
 	for at in BEDS:
@@ -361,6 +368,16 @@ func _node(parent: Node) -> Node2D:
 	var n := Node2D.new()
 	parent.add_child(n)
 	return n
+
+
+## Gedrehtes Seil; das Bild wiederholt sich der Laenge nach.
+func _rope(width: float) -> Line2D:
+	var l := Line2D.new()
+	l.width = width
+	l.texture = load("res://bild/seil.webp")
+	l.texture_mode = Line2D.LINE_TEXTURE_TILE
+	l.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	return l
 
 
 ## Gegenstand, dessen Ursprung nicht in der Bildmitte liegt (Sauger, Loeffelspitze ...).
@@ -430,7 +447,9 @@ func _meet_pos(i: int) -> Vector2:
 
 
 func _voice() -> void:
-	sounds[VOICES.get(FIGURES[who], "giggle")].play()
+	var player: AudioStreamPlayer = sounds[VOICES.get(FIGURES[who], "giggle")]
+	player.pitch_scale = 1.0
+	player.play()
 
 
 ## Neues Bild, wenn es eines gibt, sonst die bisherige Zeichnung. Beide haben dieselben Masse.
@@ -547,6 +566,9 @@ func _enter(to: Mode) -> void:
 	dress_index = -1
 	dressed = 0
 	on_blanket = false
+	petting = -1
+	curious = 0.0
+	idea_in = 8.0
 	ball_free = true
 	throws = 0
 	for b in bubbles:
@@ -558,6 +580,7 @@ func _enter(to: Mode) -> void:
 	germs.clear()
 	for i in actors.size():
 		var a: Dictionary = actors[i]
+		a.rig.settle()
 		a.rig.visible = mode == Mode.MEET or i == who
 		a.rig.asleep = false
 		a.rig.rotation = 0.0
@@ -583,6 +606,7 @@ func _enter(to: Mode) -> void:
 	DisplayServer.screen_set_keep_on(true)
 	bg.texture = _art(SCENES[mode])
 	bg.scale = Vector2.ONE * (2040.0 / bg.texture.get_width())
+	bg.position.x = 520.0 if SCENES[mode] == "garden" else 640.0   # der Apfelbaum macht Platz fuer das Beet
 	var home := mode == Mode.HOME
 	var bath := mode == Mode.BATH
 	var bedtime := mode == Mode.SLEEP
@@ -776,7 +800,7 @@ func _finish() -> void:
 	sounds.chime.play()
 	_voice()
 	puppy.be_happy(2.6)
-	puppy.hop()
+	puppy.jump_for_joy(4)
 	for i in 14:
 		_burst("heart" if i % 2 else "star", Vector2(640 + randf_range(-210, 210), randf_range(130, 420)), i * 0.06)
 	await get_tree().create_timer(2.8).timeout
@@ -1010,7 +1034,11 @@ func _greet(i: int) -> void:
 	_choose(i)
 	_voice()
 	puppy.be_happy(1.2)
-	puppy.hop()
+	puppy.jump_for_joy(2)
+	for a in actors:
+		if a.rig != puppy:   # die anderen freuen sich mit
+			a.rig.be_happy(0.8)
+			a.rig.squash(0.8)
 	for k in 4:
 		_burst("heart", puppy.position + Vector2(randf_range(-80, 80), -300), k * 0.08)
 	await get_tree().create_timer(0.8).timeout
@@ -1586,13 +1614,21 @@ func _input(event: InputEvent) -> void:
 		var at: Vector2 = stage.get_global_transform().affine_inverse() * event.position
 		if event.pressed:
 			fingers[event.index] = at
+			last_touch = at
+			curious = 1.6
 			_press(event.index, at)
 		else:
 			fingers.erase(event.index)
+			if event.index == petting:
+				petting = -1
 			_release(event.index)
 	elif event is InputEventScreenDrag:
 		var at: Vector2 = stage.get_global_transform().affine_inverse() * event.position
 		fingers[event.index] = at
+		last_touch = at
+		curious = 1.6
+		if event.index == petting:
+			_stroke(at, event.relative.length())
 		# Eine aufliegende Hand soll nicht stoeren: der Finger, der sich bewegt, uebernimmt.
 		if mode in [Mode.BATH, Mode.BRUSH, Mode.DENTIST] and not busy and not _item() and held != event.index:
 			held = event.index
@@ -1610,6 +1646,7 @@ func _notification(what: int) -> void:
 	elif what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		fingers.clear()
 		held = -1
+		petting = -1
 
 
 func _hit(id: String, at: Vector2) -> bool:
@@ -1720,14 +1757,71 @@ func _press(index: int, at: Vector2) -> void:
 			grab = Vector2(0, blanket.position.y - at.y)
 			moved = 0.0
 	elif at.distance_to(puppy.position + Vector2(0, -250)) < 260.0:
-		_voice()
+		petting = index
+		pet_way = 0.0
+		_touch_puppy(at)
+	else:
+		_burst("star", at)
+		sounds.pop.play()
+
+
+## Jede Stelle antwortet anders: Ohren zucken, die Nase stupst zurueck, der Bauch ist kitzlig.
+func _touch_puppy(at: Vector2) -> void:
+	var p := (at - puppy.position) / puppy.scale
+	tickles = tickles + 1 if tickled > 0.0 else 1
+	tickled = 1.4
+	var player: AudioStreamPlayer = sounds[VOICES.get(FIGURES[who], "giggle")]
+	if tickles >= 4:
+		# Lachanfall
+		tickles = 0
+		player.pitch_scale = 1.16
+		player.play()
+		puppy.tickle(1.8)
+		puppy.jump_for_joy(3)
+		for i in 7:
+			_burst("heart" if i % 2 else "star", at + Vector2(randf_range(-120, 120), randf_range(-90, 20)), i * 0.07)
+		return
+	if absf(p.x) < 34.0 and absf(p.y - puppy.mouth_y() + 22.0) < 34.0:
+		sounds.boing.play()
+		puppy.squash(1.5)
+		puppy.be_happy(0.8)
+		_burst("heart", at)
+	elif p.y < -330.0:
+		player.pitch_scale = 1.0
+		player.play()
+		puppy.twitch(p.x)
+		puppy.be_happy(1.0)
+		_burst("heart", at)
+	elif p.y > -200.0:
+		player.pitch_scale = 1.08 + tickles * 0.03
+		player.play()
+		puppy.tickle(1.1)
+		for i in 2:
+			_burst("star", at + Vector2(randf_range(-50, 50), randf_range(-40, 0)), i * 0.09)
+	else:
+		player.pitch_scale = 1.0
+		player.play()
 		puppy.be_happy(1.3)
 		puppy.hop()
 		for i in 3:
 			_burst("heart", at + Vector2(randf_range(-50, 50), randf_range(-60, 0)), i * 0.09)
-	else:
-		_burst("star", at)
-		sounds.pop.play()
+
+
+## Streicheln: die Figur geniesst es mit geschlossenen Augen, ab und zu steigt ein Herz auf.
+func _stroke(at: Vector2, way: float) -> void:
+	if busy or mode != Mode.HOME or at.distance_to(puppy.position + Vector2(0, -250)) > 290.0:
+		return
+	idle = 0.0
+	pet_way += way
+	if pet_way < 60.0:
+		return
+	puppy.pet()
+	if pet_sound <= 0.0:
+		pet_sound = 2.4
+		(sounds.purr if FIGURES[who] == "cat" else sounds.mmh).play()
+	if pet_way > 330.0:
+		pet_way = 60.0
+		_burst("heart", at + Vector2(randf_range(-40, 40), -40))
 
 
 func _release(index: int) -> void:
@@ -1834,7 +1928,23 @@ func _process(delta: float) -> void:
 		aim = Vector2(0, 0.4)
 	if mode == Mode.DENTIST:
 		aim = Vector2.ZERO
-	if mode != Mode.MEET:
+	curious -= delta
+	pet_sound -= delta
+	tickled -= delta
+	glance_in -= delta
+	if glance_in <= 0.0:
+		glance_in = randf_range(1.4, 3.6)
+		glance = Vector2.ZERO if randf() < 0.4 else Vector2(randf_range(-0.9, 0.9), randf_range(-0.5, 0.4))
+	if not fingers.is_empty():
+		curious = maxf(curious, 0.4)
+	if mode == Mode.MEET:
+		# Alle schauen dem Finger nach.
+		for i in actors.size():
+			var to := (last_touch - _meet_pos(i) - Vector2(0, -170)) / 260.0
+			actors[i].rig.look = to if curious > 0.0 else glance * (1.0 if i % 2 else -0.6)
+	else:
+		if aim == Vector2.ZERO and mode != Mode.DENTIST and not asleep:
+			aim = (last_touch - focus) / 320.0 if curious > 0.0 else glance
 		puppy.look = aim
 
 	shadow.position.x = puppy.position.x
@@ -1864,8 +1974,37 @@ func _tick_home() -> void:
 	puppy.rotation = sin(clock * 9.0) * 0.022 if need == "potty" else 0.0
 	if busy:
 		return
+	_idea()
 	var b: Node2D = buttons[need]
 	b.scale = Vector2.ONE * float(b.get_meta("size")) * (1.0 + sin(clock * 4.0) * 0.05)
+
+
+## Zu Hause faellt der Figur zwischendurch selbst etwas ein, solange niemand tippt.
+func _idea() -> void:
+	idea_in -= get_process_delta_time()
+	if idle < 4.0 or petting >= 0:
+		idea_in = maxf(idea_in, 2.0)
+	if idea_in > 0.0:
+		return
+	idea_in = randf_range(5.0, 9.0)
+	match randi() % 5:
+		0:
+			puppy.hop()
+			puppy.be_happy(0.9)
+		1:
+			puppy.twitch(-1.0)
+			puppy.twitch(1.0)
+		2:
+			puppy.look = Vector2(0.9, -0.7)   # schaut zur Denkblase
+			glance = Vector2(0.9, -0.7)
+			glance_in = 2.0
+		3:
+			if need == "sleep":
+				puppy.yawn()
+			else:
+				puppy.squash(0.9)
+		4:
+			puppy.tickle(0.7)
 
 
 func _tick_item(delta: float) -> void:
@@ -2239,11 +2378,9 @@ func _fling(delay: float) -> void:
 
 func _crumbs() -> void:
 	for i in 4:
-		var s := Polygon2D.new()
-		s.polygon = PackedVector2Array([Vector2(-6, -4), Vector2(4, -6), Vector2(7, 3), Vector2(-3, 6)])
-		s.color = Color("c98046")
-		s.position = BOWL_GOAL + Vector2(randf_range(-60, 60), -45)
-		fx.add_child(s)
+		var s := _sprite("kruemel", fx, BOWL_GOAL + Vector2(randf_range(-60, 60), -45))
+		s.scale *= randf_range(0.6, 1.1)
+		s.modulate = CRUMBS.get(FIGURES[who], Color("d08a4e"))
 		var t := s.create_tween()
 		t.tween_property(s, "position", s.position + Vector2(randf_range(-110, 110), randf_range(-70, -25)), 0.18).set_ease(Tween.EASE_OUT)
 		t.tween_property(s, "position:y", BOWL_GOAL.y + 40, 0.22).set_ease(Tween.EASE_IN)
